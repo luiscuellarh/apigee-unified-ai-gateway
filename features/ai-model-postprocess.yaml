@@ -215,6 +215,7 @@ policies:
 
           if (currentFlow === "EventFlow") {
             context.removeVariable("ai.totalTokenCount");
+            context.removeVariable("ai.responseTokenCount");
           }
 
           if (!usageData) {
@@ -230,7 +231,7 @@ policies:
               context.setVariable("ai.requestTokenCount", usageData.requestTokenCount);
             }
             if (usageData.responseTokenCount) {
-              context.setVariable("ai.responseTokenCount", usageData.responseTokenCount);
+              context.setVariable("ai.responseTokenCount", String(Math.round(Number(usageData.responseTokenCount))));
             }
             var computedTotal = (Number(usageData.requestTokenCount) || 0) + (Number(usageData.responseTokenCount) || 0);
             if (!usageData.totalTokenCount || usageData.totalTokenCount < computedTotal) {
@@ -247,8 +248,42 @@ policies:
             }
             if (timeToFirstToken) usageData.timeToFirstToken = timeToFirstToken;
 
-            usageData.costCenter = "unknown";
-            context.setVariable("ai.costCenter", "unknown");
+            function firstNonEmpty(values, fallback) {
+              for (var idx = 0; idx < values.length; idx++) {
+                var v = values[idx];
+                if (v !== null && v !== undefined) {
+                  var s = String(v).trim();
+                  if (s.length > 0 && s !== "null" && s !== "undefined") {
+                    return s;
+                  }
+                }
+              }
+              return fallback;
+            }
+
+            var resolvedCostCenter = firstNonEmpty([
+              context.getVariable("request.header.x-cost-center"),
+              context.getVariable("verifyapikey.VA-VerifyKey.app.cost_center"),
+              context.getVariable("apiproduct.name"),
+              context.getVariable("verifyapikey.VA-VerifyKey.apiproduct.name")
+            ], "unknown");
+            var resolvedUser = firstNonEmpty([
+              context.getVariable("request.header.x-user-id"),
+              context.getVariable("developer.email"),
+              context.getVariable("verifyapikey.VA-VerifyKey.developer.email"),
+              context.getVariable("verifyapikey.VA-VerifyKey.app.name")
+            ], "unknown");
+            var resolvedProvider = firstNonEmpty([
+              aiProvider,
+              context.getVariable("ai.provider")
+            ], "unknown");
+
+            usageData.costCenter = resolvedCostCenter;
+            usageData.user = resolvedUser;
+            usageData.provider = resolvedProvider;
+            context.setVariable("ai.costCenter", resolvedCostCenter);
+            context.setVariable("ai.user", resolvedUser);
+            context.setVariable("ai.provider", resolvedProvider);
             usageData.type = type;
 
             // cost calculation
@@ -300,6 +335,16 @@ policies:
                 ref: ai.model
                 default: unknown
             DataCollector: dc_ai_model
+          - Collect:
+              metadata:
+                ref: ai.provider
+                default: unknown
+            DataCollector: dc_ai_provider
+          - Collect:
+              metadata:
+                ref: ai.user
+                default: unknown
+            DataCollector: dc_ai_user
           - Collect:
               metadata:
                 ref: ai.promptTokenCount

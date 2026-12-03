@@ -14,6 +14,8 @@ defaultEndpoint:
     - name: PreFlow
       mode: Request
       steps:
+        - name: PTL-PromptTokenLimit
+          condition: proxy.pathsuffix != "/models" AND proxy.pathsuffix != "/v1/models"
         - name: JS-ValidateRequest
           condition: proxy.pathsuffix != "/models" AND proxy.pathsuffix != "/v1/models"
         - name: LTQ-QuotaEnforce
@@ -22,7 +24,7 @@ defaultEndpoint:
       mode: Response
       steps:
         - name: LTQ-QuotaCount
-          condition: ai.requestType != "streaming" AND ai.modelTokenLimit != null AND ai.totalTokenCount != null
+          condition: ai.requestType != "streaming" AND ai.modelTokenLimit != null AND ai.responseTokenCount != null
   faultRules: []
   defaultFaultRule:
     name: default-fault
@@ -39,7 +41,7 @@ defaultTarget:
       mode: Response
       steps:
         - name: LTQ-QuotaCount
-          condition: ai.modelTokenLimit != null AND ai.totalTokenCount != null
+          condition: ai.modelTokenLimit != null AND ai.responseTokenCount != null
   faultRules: []
 endpoints: []
 targets: []
@@ -156,9 +158,9 @@ policies:
             }
 
             var data = quotaData;
-            if (typeof quotaData === "string") {
+            if (typeof quotaData === "string" || (typeof quotaData === "object" && !Array.isArray(quotaData) && !quotaData.asJSON)) {
               try {
-                data = JSON.parse(quotaData);
+                data = JSON.parse(String(quotaData));
               } catch (e) {
                 return limit;
               }
@@ -220,6 +222,23 @@ policies:
             context.setVariable("ai.modelTokenLimit", String(modelTokenLimit));
           }
         IncludeURL: jsc://ai-functions.js
+  - name: PTL-PromptTokenLimit
+    type: PromptTokenLimit
+    content:
+      PromptTokenLimit:
+        metadata:
+          continueOnError: "true"
+          enabled: "true"
+          name: PTL-PromptTokenLimit
+        DisplayName: PTL-PromptTokenLimit
+        Properties: {}
+        UserPromptSource: "{jsonPath('$.messages',request.content,true)}"
+        Identifier:
+          metadata:
+            ref: verifyapikey.VA-VerifyKey.client_id
+        Rate: 1000000pm
+        UseEffectiveCount: "false"
+        IgnoreUnresolvedVariables: "true"
   - name: LTQ-QuotaCount
     type: LLMTokenQuota
     content:
@@ -242,7 +261,7 @@ policies:
         Distributed: "true"
         Synchronous: "true"
         StartTime: 2013-08-21 10:00:00
-        LLMTokenUsageSource: "{ai.totalTokenCount}"
+        LLMTokenUsageSource: "{ai.responseTokenCount}"
         LLMModelSource: "{ai.quotaModel}"
   - name: LTQ-QuotaEnforce
     type: LLMTokenQuota
