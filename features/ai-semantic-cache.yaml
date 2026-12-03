@@ -72,11 +72,12 @@ defaultEndpoint:
       mode: Request
       steps:
         - name: SCLLookup
+          condition: ai.hasTools != "true" 
     - name: PostFlow
       mode: Response
       steps:
         - name: SCPPopulate
-          condition: semanticCacheLookup.cache.hit = 0 and response.status.code = 200
+          condition: semanticCacheLookup.cache.hit = 0 and response.status.code = 200 and ai.hasTools != "true" and ai.hasSanitizableContent == "true"
 
 policies:
   - name: SCLLookup

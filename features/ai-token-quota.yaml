@@ -22,8 +22,7 @@ defaultEndpoint:
       mode: Response
       steps:
         - name: LTQ-QuotaCount
-          condition: verifyapikey.VA-VerifyKey.apiproduct.developer.llmQuota.limit != null
-            AND ai.totalTokenCount != null
+          condition: ai.requestType != "streaming" AND ai.modelTokenLimit != null AND ai.totalTokenCount != null
   faultRules: []
   defaultFaultRule:
     name: default-fault
@@ -40,8 +39,7 @@ defaultTarget:
       mode: Response
       steps:
         - name: LTQ-QuotaCount
-          condition: verifyapikey.VA-VerifyKey.apiproduct.developer.llmQuota.limit != null
-            AND ai.totalTokenCount != null
+          condition: ai.modelTokenLimit != null AND ai.totalTokenCount != null
   faultRules: []
 endpoints: []
 targets: []
@@ -214,9 +212,12 @@ policies:
             throw "MODEL_NOT_ALLOWED";
           }
 
+          var cleanM = model && model.indexOf("/") !== -1 ? model.split("/").pop() : model;
+          context.setVariable("ai.quotaModel", cleanM);
+
           var modelTokenLimit = extractTokenLimit(model, productContent);
           if (modelTokenLimit != -1) {
-            context.setVariable("ai.modelTokenLimit", modelTokenLimit);
+            context.setVariable("ai.modelTokenLimit", String(modelTokenLimit));
           }
         IncludeURL: jsc://ai-functions.js
   - name: LTQ-QuotaCount
@@ -233,16 +234,16 @@ policies:
         UseQuotaConfigInAPIProduct:
           metadata:
             stepName: VA-VerifyKey
+        Identifier:
+          metadata:
+            ref: verifyapikey.VA-VerifyKey.client_id
         CountOnly: "true"
         SharedName: llm-quota
-        Distributed: "false"
-        Synchronous: "false"
+        Distributed: "true"
+        Synchronous: "true"
         StartTime: 2013-08-21 10:00:00
-        AsynchronousConfiguration:
-          SyncIntervalInSeconds: "20"
-          SyncMessageCount: "5"
         LLMTokenUsageSource: "{ai.totalTokenCount}"
-        LLMModelSource: "{ai.model}"
+        LLMModelSource: "{ai.quotaModel}"
   - name: LTQ-QuotaEnforce
     type: LLMTokenQuota
     content:
@@ -257,15 +258,15 @@ policies:
         UseQuotaConfigInAPIProduct:
           metadata:
             stepName: VA-VerifyKey
+        Identifier:
+          metadata:
+            ref: verifyapikey.VA-VerifyKey.client_id
         EnforceOnly: "true"
         SharedName: llm-quota
-        Distributed: "false"
-        Synchronous: "false"
+        Distributed: "true"
+        Synchronous: "true"
         StartTime: 2013-08-21 10:00:00
-        AsynchronousConfiguration:
-          SyncIntervalInSeconds: "20"
-          SyncMessageCount: "5"
-        LLMModelSource: "{ai.model}"
+        LLMModelSource: "{ai.quotaModel}"
 resources:
   - name: ai.properties
     type: properties
@@ -966,10 +967,17 @@ resources:
             }
           }
 
-          if (usageData.requestTokenCount > 0 || usageData.responseTokenCount > 0) {
+          var reportedTotal = 0;
+          if (contentData["usage"] && contentData["usage"]["total_tokens"] !== undefined) {
+            reportedTotal = Number(contentData["usage"]["total_tokens"]) || 0;
+          } else if (contentData["usageMetadata"] && contentData["usageMetadata"]["totalTokenCount"] !== undefined) {
+            reportedTotal = Number(contentData["usageMetadata"]["totalTokenCount"]) || 0;
+          }
+          var sumTotal = (Number(usageData.requestTokenCount) || 0) + (Number(usageData.responseTokenCount) || 0);
+          usageData.totalTokenCount = (reportedTotal > sumTotal) ? reportedTotal : sumTotal;
+          if (usageData.requestTokenCount > 0 || usageData.responseTokenCount > 0 || usageData.totalTokenCount > 0) {
             usageData.usageFound = true;
           }
-          usageData.totalTokenCount = usageData.requestTokenCount + usageData.responseTokenCount;
         } catch (e) {
           if (typeof print === "function") {
             print("Exception in getUsageData: " + JSON.stringify(e));

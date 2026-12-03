@@ -188,6 +188,35 @@ policies:
             }
           }
 
+          context.setVariable("ai.hasSanitizableContent", "false");
+          if (type === "non-streaming" && contentString) {
+            var parsedForSanitize = null;
+            try {
+              var rawRespStr = String(contentString).trim();
+              if (rawRespStr.indexOf("{") === 0) {
+                parsedForSanitize = JSON.parse(rawRespStr);
+              }
+            } catch (eSan) {
+              parsedForSanitize = safeJsonParse(String(contentString));
+            }
+            if (parsedForSanitize && Array.isArray(parsedForSanitize.choices) && parsedForSanitize.choices.length > 0) {
+              var lastChoice = parsedForSanitize.choices[parsedForSanitize.choices.length - 1];
+              var msgObj = lastChoice && lastChoice.message ? lastChoice.message : null;
+              if (msgObj) {
+                if (typeof msgObj.content === "string" && msgObj.content.trim().length > 0) {
+                  context.setVariable("ai.hasSanitizableContent", "true");
+                }
+                if (Array.isArray(msgObj.tool_calls) && msgObj.tool_calls.length > 0) {
+                  context.setVariable("ai.hasToolCalls", "true");
+                }
+              }
+            }
+          }
+
+          if (currentFlow === "EventFlow") {
+            context.removeVariable("ai.totalTokenCount");
+          }
+
           if (!usageData) {
             usageData = getUsageData(contentString);
           }
@@ -203,8 +232,11 @@ policies:
             if (usageData.responseTokenCount) {
               context.setVariable("ai.responseTokenCount", usageData.responseTokenCount);
             }
-            usageData.totalTokenCount = usageData.requestTokenCount + usageData.responseTokenCount;
-            context.setVariable("ai.totalTokenCount", usageData.totalTokenCount.toString());
+            var computedTotal = (Number(usageData.requestTokenCount) || 0) + (Number(usageData.responseTokenCount) || 0);
+            if (!usageData.totalTokenCount || usageData.totalTokenCount < computedTotal) {
+              usageData.totalTokenCount = computedTotal;
+            }
+            context.setVariable("ai.totalTokenCount", String(usageData.totalTokenCount));
 
             var timeToFirstToken = context.getVariable("ai.timeToFirstToken");
             if (!timeToFirstToken) {
@@ -637,10 +669,17 @@ resources:
             }
           }
 
-          if (usageData.requestTokenCount > 0 || usageData.responseTokenCount > 0) {
+          var reportedTotal = 0;
+          if (contentData["usage"] && contentData["usage"]["total_tokens"] !== undefined) {
+            reportedTotal = Number(contentData["usage"]["total_tokens"]) || 0;
+          } else if (contentData["usageMetadata"] && contentData["usageMetadata"]["totalTokenCount"] !== undefined) {
+            reportedTotal = Number(contentData["usageMetadata"]["totalTokenCount"]) || 0;
+          }
+          var sumTotal = (Number(usageData.requestTokenCount) || 0) + (Number(usageData.responseTokenCount) || 0);
+          usageData.totalTokenCount = (reportedTotal > sumTotal) ? reportedTotal : sumTotal;
+          if (usageData.requestTokenCount > 0 || usageData.responseTokenCount > 0 || usageData.totalTokenCount > 0) {
             usageData.usageFound = true;
           }
-          usageData.totalTokenCount = usageData.requestTokenCount + usageData.responseTokenCount;
         } catch (e) {
           if (typeof print === "function") {
             print("Exception in getUsageData: " + JSON.stringify(e));

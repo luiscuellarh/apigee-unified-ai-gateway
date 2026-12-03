@@ -285,6 +285,30 @@ policies:
           } else {
             print("Could not find user input/prompt!");
           }
+
+          var hasTools = false;
+          try {
+            var bodyObj = null;
+            if (typeof rawBody === "object" && rawBody !== null && rawBody.asJSON) {
+              bodyObj = rawBody.asJSON;
+            } else if (typeof rawBody === "string" && rawBody.trim().indexOf("{") === 0) {
+              bodyObj = JSON.parse(rawBody);
+            }
+            if (bodyObj) {
+              if (Array.isArray(bodyObj.tools) && bodyObj.tools.length > 0) {
+                hasTools = true;
+              } else if (Array.isArray(bodyObj.messages)) {
+                for (var mi = 0; mi < bodyObj.messages.length; mi++) {
+                  var mItem = bodyObj.messages[mi];
+                  if (mItem && (mItem.role === "tool" || (Array.isArray(mItem.tool_calls) && mItem.tool_calls.length > 0))) {
+                    hasTools = true;
+                    break;
+                  }
+                }
+              }
+            }
+          } catch (e) {}
+          context.setVariable("ai.hasTools", hasTools ? "true" : "false");
         IncludeURL: jsc://ai-functions.js
   - name: AM-SetGoogleToken
     type: AssignMessage
@@ -1034,10 +1058,17 @@ resources:
             }
           }
 
-          if (usageData.requestTokenCount > 0 || usageData.responseTokenCount > 0) {
+          var reportedTotal = 0;
+          if (contentData["usage"] && contentData["usage"]["total_tokens"] !== undefined) {
+            reportedTotal = Number(contentData["usage"]["total_tokens"]) || 0;
+          } else if (contentData["usageMetadata"] && contentData["usageMetadata"]["totalTokenCount"] !== undefined) {
+            reportedTotal = Number(contentData["usageMetadata"]["totalTokenCount"]) || 0;
+          }
+          var sumTotal = (Number(usageData.requestTokenCount) || 0) + (Number(usageData.responseTokenCount) || 0);
+          usageData.totalTokenCount = (reportedTotal > sumTotal) ? reportedTotal : sumTotal;
+          if (usageData.requestTokenCount > 0 || usageData.responseTokenCount > 0 || usageData.totalTokenCount > 0) {
             usageData.usageFound = true;
           }
-          usageData.totalTokenCount = usageData.requestTokenCount + usageData.responseTokenCount;
         } catch (e) {
           if (typeof print === "function") {
             print("Exception in getUsageData: " + JSON.stringify(e));

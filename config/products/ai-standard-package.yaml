@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/apigee/apigee-templater/main/schema/gateway.schema.1.0.json
+name: ai-standard-package
+displayName: AI Standard Package
+type: product
+gateway: apigee
+schemaVersion: 1.0.0
+description: "Standard tier: Gemini 3.5 Flash-Lite & Gemini 3.8 Flash with 3,000 tokens/min per-model quota (Claude restricted -> 403)."
+access: public
+approvalType: auto
+environments:
+  - dev
+proxies:
+  - llm-gateway-completions-auth-ma-sdp
+  - llm-gateway-completions-auth-ma-sdp-semantic
+attributes:
+  - name: access
+    value: public
+  - name: tier
+    value: standard
+llmOperations:
+  - apiSource: llm-gateway-completions-auth-ma-sdp
+    operations:
+      - name: /
+        methods:
+          - POST
+        model: gemini-3.5-flash-lite
+    llmTokenQuota:
+      limit: "3000"
+      interval: "1"
+      timeUnit: minute
+  - apiSource: llm-gateway-completions-auth-ma-sdp
+    operations:
+      - name: /
+        methods:
+          - POST
+        model: gemini-3.8-flash
+    llmTokenQuota:
+      limit: "3000"
+      interval: "1"
+      timeUnit: minute
+  - apiSource: llm-gateway-completions-auth-ma-sdp-semantic
+    operations:
+      - name: /
+        methods:
+          - POST
+        model: gemini-3.5-flash-lite
+    llmTokenQuota:
+      limit: "3000"
+      interval: "1"
+      timeUnit: minute
+  - apiSource: llm-gateway-completions-auth-ma-sdp-semantic
+    operations:
+      - name: /
+        methods:
+          - POST
+        model: gemini-3.8-flash
+    llmTokenQuota:
+      limit: "3000"
+      interval: "1"
+      timeUnit: minute
+payloadOperations: []
+graphqlOperations: []
+grpcOperations: []

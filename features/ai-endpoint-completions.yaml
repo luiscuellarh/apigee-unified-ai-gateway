@@ -70,7 +70,6 @@ resources:
                           type: object
                           required:
                             - role
-                            - content
                           additionalProperties: false
                           properties:
                             role:

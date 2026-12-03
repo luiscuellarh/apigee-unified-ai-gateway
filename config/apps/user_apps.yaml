@@ -10,9 +10,45 @@ userName: test@example.com
 status: active
 attributes: []
 apps:
+  - name: Basic App
+    displayName: Basic App
+    description: "Basic / Free tier app (Gemini 3.5 Flash-Lite, 1,000 tokens/min)"
+    callbackUrl: ""
+    status: approved
+    products:
+      - ai-basic-package
+    scopes: []
+    attributes: []
+    credentials:
+      - consumerKey: basic-app-key-123
+        consumerSecret: basic-app-secret-123
+        status: approved
+        expiresAt: "-1"
+        products:
+          - ai-basic-package
+        scopes: []
+        attributes: []
+  - name: Standard App
+    displayName: Standard App
+    description: "Standard tier app (Gemini 3.5 Flash-Lite & 3.8 Flash, 3,000 tokens/min)"
+    callbackUrl: ""
+    status: approved
+    products:
+      - ai-standard-package
+    scopes: []
+    attributes: []
+    credentials:
+      - consumerKey: standard-app-key-123
+        consumerSecret: standard-app-secret-123
+        status: approved
+        expiresAt: "-1"
+        products:
+          - ai-standard-package
+        scopes: []
+        attributes: []
   - name: Premium App
     displayName: Premium App
-    description: ""
+    description: "Premium tier app (Gemini + Claude + MCP CustomerService)"
     callbackUrl: ""
     status: approved
     products:

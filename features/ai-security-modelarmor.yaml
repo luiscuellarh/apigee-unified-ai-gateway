@@ -35,7 +35,7 @@ defaultEndpoint:
       mode: Response
       steps:
         - name: SMR-SanitizeResponse
-          condition: ai.requestType != "streaming" and response.status.code == 200 and response.content != null and response.content != ""
+          condition: ai.requestType != "streaming" and response.status.code == 200 and ai.hasSanitizableContent == "true"
   faultRules: []
 defaultTarget:
   name: default

@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/apigee/apigee-templater/main/schema/gateway.schema.1.0.json
+name: ai-basic-package
+displayName: AI Basic Package
+type: product
+gateway: apigee
+schemaVersion: 1.0.0
+description: "Basic / Free tier: Gemini 3.5 Flash-Lite only with 1,000 tokens/min quota for rapid 429 & 403 allow-list demos."
+access: public
+approvalType: auto
+environments:
+  - dev
+proxies:
+  - llm-gateway-completions-auth-ma-sdp
+  - llm-gateway-completions-auth-ma-sdp-semantic
+attributes:
+  - name: access
+    value: public
+  - name: tier
+    value: basic
+llmOperations:
+  - apiSource: llm-gateway-completions-auth-ma-sdp
+    operations:
+      - name: /
+        methods:
+          - POST
+        model: gemini-3.5-flash-lite
+    llmTokenQuota:
+      limit: "1000"
+      interval: "1"
+      timeUnit: minute
+  - apiSource: llm-gateway-completions-auth-ma-sdp-semantic
+    operations:
+      - name: /
+        methods:
+          - POST
+        model: gemini-3.5-flash-lite
+    llmTokenQuota:
+      limit: "1000"
+      interval: "1"
+      timeUnit: minute
+payloadOperations: []
+graphqlOperations: []
+grpcOperations: []
