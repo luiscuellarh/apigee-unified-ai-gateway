@@ -287,6 +287,7 @@ policies:
           }
 
           var hasTools = false;
+          var lastTurnRole = "user";
           try {
             var bodyObj = null;
             if (typeof rawBody === "object" && rawBody !== null && rawBody.asJSON) {
@@ -297,7 +298,12 @@ policies:
             if (bodyObj) {
               if (Array.isArray(bodyObj.tools) && bodyObj.tools.length > 0) {
                 hasTools = true;
-              } else if (Array.isArray(bodyObj.messages)) {
+              }
+              if (Array.isArray(bodyObj.messages) && bodyObj.messages.length > 0) {
+                var lastMsg = bodyObj.messages[bodyObj.messages.length - 1];
+                if (lastMsg && lastMsg.role) {
+                  lastTurnRole = String(lastMsg.role).toLowerCase();
+                }
                 for (var mi = 0; mi < bodyObj.messages.length; mi++) {
                   var mItem = bodyObj.messages[mi];
                   if (mItem && (mItem.role === "tool" || (Array.isArray(mItem.tool_calls) && mItem.tool_calls.length > 0))) {
@@ -309,6 +315,12 @@ policies:
             }
           } catch (e) {}
           context.setVariable("ai.hasTools", hasTools ? "true" : "false");
+          context.setVariable("ai.lastTurnRole", lastTurnRole);
+          if (lastTurnRole === "tool") {
+            context.removeVariable("ai.sanitizableUserPrompt");
+          } else if (reqInfo.input) {
+            context.setVariable("ai.sanitizableUserPrompt", reqInfo.input);
+          }
         IncludeURL: jsc://ai-functions.js
   - name: AM-SetGoogleToken
     type: AssignMessage

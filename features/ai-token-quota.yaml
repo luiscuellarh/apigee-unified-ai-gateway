@@ -58,13 +58,17 @@ policies:
         Properties: {}
         Set:
           StatusCode: "403"
-          Payload: Model not allowed.
+          ReasonPhrase: Forbidden
         IgnoreUnresolvedVariables: "true"
         AssignTo:
           metadata:
             createNew: "false"
             transport: http
-            type: request
+            type: response
+        LLMResponse:
+          Message: Model not allowed for your API product tier.
+          Reason: model_not_allowed
+          StatusCode: "403"
   - name: AM-QuotaExhaustion
     type: AssignMessage
     content:
@@ -77,13 +81,17 @@ policies:
         Properties: {}
         Set:
           StatusCode: "429"
-          Payload: Quota exhausted.
+          ReasonPhrase: Too Many Requests
         IgnoreUnresolvedVariables: "true"
         AssignTo:
           metadata:
             createNew: "false"
             transport: http
-            type: request
+            type: response
+        LLMResponse:
+          Message: LLM token quota exhausted for your API product tier.
+          Reason: token_quota_exhausted
+          StatusCode: "429"
   - name: JS-ValidateRequest
     type: Javascript
     content:

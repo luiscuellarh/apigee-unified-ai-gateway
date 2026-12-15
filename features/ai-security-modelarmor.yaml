@@ -35,12 +35,16 @@ defaultEndpoint:
       mode: Response
       steps:
         - name: SMR-SanitizeResponse
-          condition: ai.requestType != "streaming" and response.status.code == 200 and ai.hasSanitizableContent == "true"
+          condition: ai.requestType != "streaming" and response.status.code == 200 and (ai.hasSanitizableContent == "true" or ai.hasToolCalls == "true")
   faultRules: []
 defaultTarget:
   name: default
   url: https://aiplatform.googleapis.com
-  flows: []
+  flows:
+    - name: EventFlow
+      mode: Response
+      steps:
+        - name: SMR-ContinuousScan
   faultRules: []
   httpTargetConnection:
     Properties: {}
@@ -57,11 +61,12 @@ policies:
           continueOnError: "false"
           enabled: "true"
           name: SUP-SanitizePrompt
-        IgnoreUnresolvedVariables: "false"
+        IgnoreUnresolvedVariables: "true"
         DisplayName: SUP-SanitizePrompt
         ModelArmor:
           TemplateName: "{ModelArmorTemplateRequest}"
-        UserPromptSource: "{ai.requestPrompt}"
+        UserPromptSource: "{ai.sanitizableUserPrompt}"
+        FunctionResponseSource: "{jsonPath('$.messages[-1].content',request.content,true)}"
   - name: JS-SetSanitizedPrompt
     type: Javascript
     content:
@@ -75,8 +80,9 @@ policies:
         Properties: {}
         Source: |
           var sanitized = context.getVariable("sanitizeuserprompt.SUP-SanitizePrompt.sanitizedUserPrompt");
-          if (sanitized && sanitized.length > 0) {
+          if (sanitized && sanitized.length > 0 && context.getVariable("ai.lastTurnRole") !== "tool") {
             context.setVariable("ai.requestPrompt", sanitized);
+            context.setVariable("ai.sanitizableUserPrompt", sanitized);
             context.setVariable("user.input", sanitized);
             context.setVariable("user.inputChanged", "true");
           }
@@ -96,5 +102,23 @@ policies:
         UserPromptSource: "{ai.requestPrompt}"
         LLMResponseSource:
           _text: "{jsonPath('$.choices[-1].message.content',response.content,true)}"
+        FunctionCallSource:
+          _text: "{jsonPath('$.choices[-1].message.tool_calls[-1].function.arguments',response.content,true)}"
+  - name: SMR-ContinuousScan
+    type: SanitizeModelResponse
+    content:
+      SanitizeModelResponse:
+        metadata:
+          name: SMR-ContinuousScan
+          async: "false"
+          continueOnError: "false"
+          enabled: "true"
+        DisplayName: SMR-ContinuousScan
+        IgnoreUnresolvedVariables: "true"
+        ModelArmor:
+          TemplateName: "{ModelArmorTemplateResponse}"
+        LLMResponseSource:
+          _text: "{jsonPath('$.choices[-1].delta.content',response.event.current.data,true)}"
+        ContinuousScan: "true"
 resources: []
 tests: []

@@ -52,6 +52,8 @@ parameters:
     default: "semantic_cache"
   - name: THRESHOLD
     default: "0.95"
+  - name: DISTANCE_MEASURE_TYPE
+    default: DOT_PRODUCT_DISTANCE
   - name: TTL_SECONDS
     default: "60"
 endpoints:

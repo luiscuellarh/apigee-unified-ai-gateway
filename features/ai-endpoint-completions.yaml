@@ -76,11 +76,7 @@ resources:
                               type: string
                             content:
                               nullable: true
-                              oneOf:
-                                - type: string
-                                - type: array
-                                  items:
-                                    type: object
+                              description: "Message content (string, array of content parts, or null on assistant tool_calls turns)"
                             name:
                               type: string
                             tool_calls:

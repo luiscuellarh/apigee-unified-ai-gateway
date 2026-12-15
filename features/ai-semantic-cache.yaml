@@ -58,8 +58,14 @@ parameters:
     default: "{DEPLOYED_INDEX_ID}"
   - name: THRESHOLD
     displayName: Semantic similarity threshold
-    description: Cosine similarity above which a lookup is treated as a hit.
+    description: Similarity/distance threshold matching DISTANCE_MEASURE_TYPE.
     default: "0.9"
+  - name: DISTANCE_MEASURE_TYPE
+    displayName: Vector Search distance measure
+    description: >
+      Distance measure matching the Vertex AI Vector Search index
+      (DOT_PRODUCT_DISTANCE, COSINE_DISTANCE, SQUARED_L2_DISTANCE, or L1_DISTANCE).
+    default: DOT_PRODUCT_DISTANCE
   - name: TTL_SECONDS
     displayName: Cache entry TTL (seconds)
     description: Time-to-live for populated cache entries.
@@ -109,6 +115,8 @@ policies:
               _text: "{DEPLOYED_INDEX_ID}"
             Threshold:
               _text: "{THRESHOLD}"
+            DistanceMeasureType:
+              _text: "{DISTANCE_MEASURE_TYPE}"
 
   - name: SCPPopulate
     type: SemanticCachePopulate

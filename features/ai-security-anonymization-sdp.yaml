@@ -112,6 +112,9 @@ policies:
               }
               if (maskedText !== null && maskedText !== undefined) {
                 context.setVariable("ai.requestPrompt", maskedText);
+                if (context.getVariable("ai.lastTurnRole") !== "tool") {
+                  context.setVariable("ai.sanitizableUserPrompt", maskedText);
+                }
                 context.setVariable("user.input", maskedText);
                 context.setVariable("user.inputChanged", "true");
               }
