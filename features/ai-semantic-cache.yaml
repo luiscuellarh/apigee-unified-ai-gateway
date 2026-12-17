@@ -77,8 +77,10 @@ defaultEndpoint:
     - name: PreFlow
       mode: Request
       steps:
+        - name: JS-SetCacheScope
+          condition: ai.hasTools != "true"
         - name: SCLLookup
-          condition: ai.hasTools != "true" 
+          condition: ai.hasTools != "true"
     - name: PostFlow
       mode: Response
       steps:
@@ -86,6 +88,26 @@ defaultEndpoint:
           condition: semanticCacheLookup.cache.hit = 0 and response.status.code = 200 and ai.hasTools != "true" and ai.hasSanitizableContent == "true"
 
 policies:
+  - name: JS-SetCacheScope
+    type: Javascript
+    content:
+      Javascript:
+        metadata:
+          continueOnError: "false"
+          enabled: "true"
+          timeLimit: "200"
+          name: JS-SetCacheScope
+        DisplayName: JS-SetCacheScope
+        Properties: {}
+        Source: |
+          // Snapshot provider/model before SCLLookup so PostFlow response metadata
+          // (e.g. JS-Analytics rewriting ai.model to include a provider prefix) cannot
+          // cause a CacheKey mismatch between SCLLookup and SCPPopulate.
+          var provider = String(context.getVariable("ai.provider") || "unknown").trim().toLowerCase();
+          var model = String(context.getVariable("ai.model") || "unknown").trim().toLowerCase();
+          context.setVariable("ai.cacheProvider", provider || "unknown");
+          context.setVariable("ai.cacheModel", model || "unknown");
+
   - name: SCLLookup
     type: SemanticCacheLookup
     content:
@@ -97,6 +119,13 @@ policies:
           enabled: "true"
         DisplayName: SCLLookup
         IgnoreUnresolvedVariables: "true"
+        CacheKey:
+          Prefix: llm-model
+          KeyFragment:
+            - metadata:
+                ref: ai.cacheProvider
+            - metadata:
+                ref: ai.cacheModel
         UserPromptSource:
           _text: "{ai.requestPrompt}"
         Embeddings:
@@ -129,6 +158,13 @@ policies:
           enabled: "true"
         DisplayName: SCPPopulate
         IgnoreUnresolvedVariables: "true"
+        CacheKey:
+          Prefix: llm-model
+          KeyFragment:
+            - metadata:
+                ref: ai.cacheProvider
+            - metadata:
+                ref: ai.cacheModel
         UserPromptSource:
           _text: "{ai.requestPrompt}"
         SimilaritySearch:

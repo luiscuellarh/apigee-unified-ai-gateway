@@ -18,6 +18,26 @@ llmOperations:
       - name: /
         methods:
           - POST
+        model: gemini-4-hydrogen
+    llmTokenQuota:
+      limit: "10000"
+      interval: "1"
+      timeUnit: minute
+  - apiSource: llm-gateway-completions-auth-ma-sdp
+    operations:
+      - name: /
+        methods:
+          - POST
+        model: gemini-4-argon
+    llmTokenQuota:
+      limit: "10000"
+      interval: "1"
+      timeUnit: minute
+  - apiSource: llm-gateway-completions-auth-ma-sdp
+    operations:
+      - name: /
+        methods:
+          - POST
         model: gemini-3.8-flash
     llmTokenQuota:
       limit: "10000"
@@ -53,6 +73,26 @@ llmOperations:
           - POST
         model: gemini-3.5-flash-lite
     llmTokenQuota: {}
+  - apiSource: llm-gateway-completions-auth-ma-sdp-semantic
+    operations:
+      - name: /
+        methods:
+          - POST
+        model: gemini-4-hydrogen
+    llmTokenQuota:
+      limit: "10000"
+      interval: "1"
+      timeUnit: minute
+  - apiSource: llm-gateway-completions-auth-ma-sdp-semantic
+    operations:
+      - name: /
+        methods:
+          - POST
+        model: gemini-4-argon
+    llmTokenQuota:
+      limit: "10000"
+      interval: "1"
+      timeUnit: minute
   - apiSource: llm-gateway-completions-auth-ma-sdp-semantic
     operations:
       - name: /

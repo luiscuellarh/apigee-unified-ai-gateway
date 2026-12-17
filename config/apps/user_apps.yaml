@@ -30,7 +30,7 @@ apps:
         attributes: []
   - name: Standard App
     displayName: Standard App
-    description: "Standard tier app (Gemini 3.5 Flash-Lite & 3.8 Flash, 3,000 tokens/min)"
+    description: "Standard tier app (Gemini 3.5 Flash-Lite, Gemini 4 Hydrogen & 3.8 Flash, 3,000 tokens/min)"
     callbackUrl: ""
     status: approved
     products:

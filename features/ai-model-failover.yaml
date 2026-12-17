@@ -88,7 +88,7 @@ policies:
                 contentType: application/json
               _text: |
                 {
-                  "model": "google/gemini-3.8-flash",
+                  "model": "google/gemini-4-hydrogen",
                   "messages": [
                     {
                       "role": "user",

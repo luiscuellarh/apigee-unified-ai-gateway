@@ -54,7 +54,7 @@ Rather than deploying everything at once as a black box, **Notebook 02** layers 
 1. **Step 0 — Platform Readiness & Keyless Cloud Setup**
    Automatically installs tooling (`aft`), clones this repository, enables required GCP APIs, creates a least-privilege runtime Service Account (no static JSON keys), and provisions 12 custom Apigee AI analytics collectors.
 2. **Area 1 — Multi-Model Agility & Smart Routing**
-   Exposes one vendor-neutral OpenAI-compatible endpoint backed by Vertex AI (Gemini & Claude). Tests model alias mapping (e.g., `gemini-flash-latest`), live word-by-word SSE streaming, and complexity-aware `smart-router` model selection, plus automatic target failover.
+   Exposes one vendor-neutral OpenAI-compatible endpoint backed by Vertex AI (Gemini & Claude). Tests model alias mapping (e.g., `gemini-flash-latest` and legacy `gemini-2.5-flash` → `gemini-4-hydrogen`), live word-by-word SSE streaming, and complexity-aware `smart-router` model selection (`gemini-3.5-flash-lite` / `gemini-4-hydrogen` / `gemini-4-argon` / `claude-opus-5`), plus automatic target failover.
 3. **Area 2 — Brand Safety & Cyber-Defense Guardrails (Model Armor)**
    Activates bidirectional edge safety scanning. Lets you run one-click red-team tests for prompt injections, jailbreaks, phishing URLs, **indirect prompt injections hidden inside AI tool outputs**, and **continuous real-time scanning of SSE streams** — blocking threats before they reach the model or user.
 4. **Area 3 — Privacy & Automatic PII De-Identification (Cloud SDP)**
@@ -82,7 +82,7 @@ Every capability in this repo uses native Apigee X features and policies. Here i
 | **Live SSE Streaming Control** | Inspects Server-Sent Events chunk-by-chunk as tokens stream from the LLM, enabling continuous safety scanning and accurate streaming token counting without breaking real-time UX. | Target `EventFlow` (`mode: Response`) |
 | **Inline PII Redaction** | Masks sensitive customer data (PII/PCI) before prompts are sent to an LLM so private data is never exposed to foundation models. | `ServiceCallout` to **Cloud Sensitive Data Protection (SDP / DLP)** (`features/ai-security-anonymization-sdp.yaml`) |
 | **Tiered AI Monetization & Token Quotas** | Controls *which* models each app tier can call and enforces token consumption limits (tracking prompt tokens and response tokens separately without double-counting in API Hub). | **API Products (`llmOperations`)**, `VerifyAPIKey`, `PromptTokenLimit`, and `LLMTokenQuota` (`EnforceOnly` + `CountOnly`) |
-| **Semantic Edge Caching** | Recognizes when two differently worded prompts ask the same thing and serves the cached answer straight from the edge — lowering latency and avoiding duplicate LLM costs. | `SemanticCacheLookup` (with configurable `<DistanceMeasureType>`, default `DOT_PRODUCT_DISTANCE`) + `SemanticCachePopulate` |
+| **Semantic Edge Caching** | Recognizes when two differently worded prompts ask the same thing for the same model and serves the cached answer straight from the edge (isolated per provider & model, 5-minute / `300s` default TTL) — lowering latency and avoiding duplicate LLM costs. | `SemanticCacheLookup` & `SemanticCachePopulate` with composite `<CacheKey>` (provider + model), configurable `<DistanceMeasureType>` (default `DOT_PRODUCT_DISTANCE`), and `TTLInSeconds` (`300`) |
 | **Smart Routing & Automatic Failover** | Maps friendly model aliases, evaluates prompt complexity to route simple vs. complex tasks to the right model, and automatically falls back if a target fails. | `KeyValueMapOperations`, `ServiceCallout` (model judge & failover), `RouteRule`, and keyless `<GoogleAccessToken>` outbound auth |
 | **FinOps Chargeback & AI Analytics** | Captures per-request model, provider, user, cost center, prompt/response tokens, TTFT latency, and estimated USD cost for Apigee Custom Reports and **API Hub AI Performance** dashboards. | `DataCapture` (12 `dc_ai_*` Data Collectors) + Apigee Custom Reports (`config/reports/create-reports.sh`) |
 | **MCP AI Agent Tool Governance** | Applies API security, OAuth 2.0 or API Key auth, spike protection, and **per-tool rate limits** (e.g., `tools/call/calculate_monthly_installment`) to Model Context Protocol servers. | `ParsePayload` (MCP protocol parsing), **API Products (`payloadOperations`)**, `OAuthV2`, `SpikeArrest`, and `Quota` |
@@ -98,9 +98,9 @@ When you run **Area 4** in Notebook 02 (or Notebook 03 for MCP), these ready-to-
 
 | Tier / API Product | Demo API Key (`x-api-key`) | Allowed Models | Token Quota | What It Demonstrates |
 | :--- | :--- | :--- | :--- | :--- |
-| **Basic** (`ai-basic-package`) | `basic-app-key-123` | `gemini-3.5-flash-lite` only | 1,000 tokens / min | Fast `403` demo when requesting `gemini-3.8-flash` or Claude, and fast `429` burst quota enforcement. |
-| **Standard** (`ai-standard-package`) | `standard-app-key-123` | `gemini-3.5-flash-lite`, `gemini-3.8-flash` | 3,000 tokens / min per model | Everyday multi-model access; restricts premium Claude models (`403`). |
-| **Premium** (`ai-premium-package`) | `premium-app-key-123` | Gemini 3.5 Lite, Gemini 3.8 Flash, Claude Sonnet 5, Claude Opus 5 + MCP CustomerService | 10,000 tokens / min (Gemini) · 10,000 tokens / hr (Claude Opus) | Full enterprise access across providers plus MCP tools. |
+| **Basic** (`ai-basic-package`) | `basic-app-key-123` | `gemini-3.5-flash-lite` only | 1,000 tokens / min | Fast `403` demo when requesting `gemini-4-hydrogen` or Claude, and fast `429` burst quota enforcement. |
+| **Standard** (`ai-standard-package`) | `standard-app-key-123` | `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-3.8-flash` | 3,000 tokens / min per model | Everyday multi-model access; restricts `gemini-4-argon` and Claude (`403`). |
+| **Premium** (`ai-premium-package`) | `premium-app-key-123` | `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-3.8-flash`, Claude Sonnet 5, Claude Opus 5 + MCP CustomerService | Unlimited (3.5 Lite) · 10,000 tokens / min (other Gemini) · 10,000 tokens / hr (Claude Opus) | Full enterprise access across providers plus MCP tools. |
 
 ### MCP Agent Packages (`03_apigee_mcp_gateway.ipynb`)
 
@@ -138,7 +138,7 @@ apigee-unified-ai-gateway/
 │   ├── ai-security-modelarmor.yaml          # Model Armor prompt, tool & streaming scan
 │   ├── ai-security-anonymization-sdp.yaml   # Cloud SDP (DLP) inline PII de-identification
 │   ├── ai-token-quota.yaml                  # Model allow-list, PromptTokenLimit, LLMTokenQuota & <LLMResponse>
-│   ├── ai-semantic-cache.yaml               # SemanticCacheLookup (DistanceMeasureType) & Populate
+│   ├── ai-semantic-cache.yaml               # SemanticCacheLookup/Populate (CacheKey, DistanceMeasureType, TTL)
 │   ├── auth-apikey-verify.yaml              # API key verification (shared by LLM & MCP)
 │   ├── auth-oauth-server.yaml               # OAuth 2.0 client-credentials token server
 │   ├── api-quota-policy-spike-oauth.yaml    # OAuth verification, SpikeArrest & Quota
