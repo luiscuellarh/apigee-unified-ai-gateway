@@ -30,6 +30,16 @@ endpoints: []
 targets:
   - name: googlecloud-oai
     url: https://aiplatform.googleapis.com/v1/projects/{GoogleCloudProject}/locations/{GoogleCloudRegion}/endpoints/openapi/chat/completions
+    httpTargetConnection:
+      URL: https://aiplatform.googleapis.com/v1/projects/{GoogleCloudProject}/locations/{GoogleCloudRegion}/endpoints/openapi/chat/completions
+      Properties:
+        Property:
+          - metadata:
+              name: success.codes
+            _text: 1xx,2xx,3xx,4xx,5xx
+          - metadata:
+              name: io.timeout.millis
+            _text: "55000"
     flows:
       - name: PreFlow
         mode: Request
@@ -38,6 +48,16 @@ targets:
             condition: request.header.Authorization == null or request.header.Authorization !=| "Bearer ya29."
   - name: googlecloud
     url: https://aiplatform.googleapis.com/v1/projects/{GoogleCloudProject}/locations/{GoogleCloudRegion}/publishers/{ai.provider}/models/{ai.model}:{ai.method}
+    httpTargetConnection:
+      URL: https://aiplatform.googleapis.com/v1/projects/{GoogleCloudProject}/locations/{GoogleCloudRegion}/publishers/{ai.provider}/models/{ai.model}:{ai.method}
+      Properties:
+        Property:
+          - metadata:
+              name: success.codes
+            _text: 1xx,2xx,3xx,4xx,5xx
+          - metadata:
+              name: io.timeout.millis
+            _text: "55000"
     flows:
       - name: PreFlow
         mode: Request

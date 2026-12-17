@@ -1,8 +1,10 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/apigee/apigee-templater/main/schema/gateway.schema.1.0.json
-# Intercepts target failures in defaultFaultRule and executes failover routing to Google Cloud Vertex AI OpenAI endpoint.\nname: ai-model-failover
+# Intercepts any target failure (HTTP 4xx/5xx via PostFlow or transport/timeout faults via defaultFaultRule)
+# and fails over cleanly to Google Cloud Vertex AI OpenAI-compatible Gemini models.
+name: ai-model-failover
 displayName: AI Target Failover Handler
 type: feature
-description: Intercepts target failures in defaultFaultRule and executes failover routing to Google Cloud Vertex AI OpenAI endpoint.
+description: Intercepts target failures (HTTP 4xx/5xx and transport/timeout faults) and executes failover routing to Google Cloud Vertex AI OpenAI endpoint.
 documentation: "https://gcp-samples.github.io/apigee-template-repository?file=features%2Fai-model-failover.yaml"
 gateway: apigee
 schemaVersion: 1.0.0
@@ -15,6 +17,12 @@ parameters:
     default: "{organization.name}"
   - name: GoogleCloudRegion
     default: global
+  - name: FailoverModel
+    default: google/gemini-4-hydrogen
+  - name: SecondaryFailoverModel
+    default: google/gemini-4-argon
+  - name: FailoverMaxTokens
+    default: "2048"
 defaultEndpoint:
   name: default
   basePath: /ai-failover
@@ -29,34 +37,169 @@ defaultTarget:
   flows:
     - name: PostFlow
       mode: Response
-      steps: []
+      steps:
+        - name: AM-InitFailoverRequest
+          condition: response.status.code >= 400 and ai.failoverAttempted != "true"
+        - name: JS-PrepareFailoverRequest
+          condition: response.status.code >= 400 and ai.failoverAttempted != "true"
+        - name: SC-Failover-GoogleCloud-OAI
+          condition: ai.failoverReady == "true"
+        - name: JS-SetFailoverResponse
+          condition: ai.failoverReady == "true"
   defaultFaultRule:
     name: default-fault
     steps:
-      - name: AM-SetGoogleToken
+      - name: AM-InitFailoverRequest
+        condition: ai.failoverAttempted != "true"
+      - name: JS-PrepareFailoverRequest
+        condition: ai.failoverAttempted != "true"
       - name: SC-Failover-GoogleCloud-OAI
+        condition: ai.failoverReady == "true"
       - name: JS-SetFailoverResponse
+        condition: ai.failoverReady == "true"
+      - name: AM-FailoverLLMResponse
+        condition: ai.failoverSucceeded == "true"
   faultRules: []
 endpoints: []
 targets: []
 policies:
-  - name: AM-SetGoogleToken
+  - name: AM-InitFailoverRequest
     type: AssignMessage
     content:
       AssignMessage:
         metadata:
-          continueOnError: "false"
+          continueOnError: "true"
           enabled: "true"
-          name: AM-SetGoogleToken
-        DisplayName: AM-SetGoogleToken
+          name: AM-InitFailoverRequest
+        DisplayName: AM-InitFailoverRequest
         Properties: {}
         Set:
-          Authentication:
-            HeaderName: Authorization
-            GoogleAccessToken:
-              Scopes:
-                Scope: https://www.googleapis.com/auth/cloud-platform
+          Verb: POST
+          Headers:
+            Header:
+              metadata:
+                name: Content-Type
+              _text: application/json
         IgnoreUnresolvedVariables: "true"
+        AssignTo:
+          metadata:
+            createNew: "true"
+            transport: http
+            type: request
+          _text: failoverRequest
+  - name: JS-PrepareFailoverRequest
+    type: Javascript
+    content:
+      Javascript:
+        metadata:
+          continueOnError: "true"
+          enabled: "true"
+          timeLimit: "200"
+          name: JS-PrepareFailoverRequest
+        DisplayName: JS-PrepareFailoverRequest
+        Properties: {}
+        Source: |
+          if (String(context.getVariable("ai.failoverAttempted") || "") === "true") {
+            context.setVariable("ai.failoverReady", "false");
+          } else {
+            context.setVariable("ai.failoverAttempted", "true");
+            context.setVariable("ai.failoverReady", "false");
+
+            var verb = String(context.getVariable("request.verb") || "").toUpperCase();
+            var origProvider = String(context.getVariable("ai.provider") || "unknown");
+            var origModel = String(context.getVariable("ai.model") || "unknown");
+            var origStatus = String(
+              context.getVariable("response.status.code") ||
+              context.getVariable("error.status.code") ||
+              "502"
+            );
+            var origFault = String(context.getVariable("fault.name") || "");
+
+            context.setVariable("ai.failoverOrigProvider", origProvider);
+            context.setVariable("ai.failoverOrigModel", origModel);
+            context.setVariable("ai.failoverOrigStatus", origStatus);
+            context.setVariable("ai.failoverOrigFault", origFault);
+
+            var primaryFallback = "{FailoverModel}";
+            if (!primaryFallback || primaryFallback.indexOf("{") !== -1) {
+              primaryFallback = "google/gemini-4-hydrogen";
+            }
+            var secondaryFallback = "{SecondaryFailoverModel}";
+            if (!secondaryFallback || secondaryFallback.indexOf("{") !== -1) {
+              secondaryFallback = "google/gemini-4-argon";
+            }
+
+            function shortName(m) {
+              var s = String(m || "").trim();
+              var idx = s.indexOf("/");
+              return idx !== -1 ? s.substring(idx + 1) : s;
+            }
+
+            var chosenModel = primaryFallback;
+            if (shortName(origModel).toLowerCase() === shortName(primaryFallback).toLowerCase()) {
+              chosenModel = secondaryFallback;
+            }
+            var chosenShort = shortName(chosenModel);
+
+            // Preserve SDP PII redaction and Model Armor sanitization performed in PreFlow.
+            var inputChanged = String(context.getVariable("user.inputChanged") || "") === "true";
+            var userInput = context.getVariable("user.input");
+            var reqPrompt = context.getVariable("ai.requestPrompt");
+            var promptText = (inputChanged && userInput) ? String(userInput) : String(reqPrompt || "");
+
+            var reqMaxTokens = 0;
+            var rawReq = context.getVariable("request.content");
+            if (rawReq) {
+              try {
+                var parsedReq = (typeof rawReq === "object") ? rawReq : JSON.parse(String(rawReq));
+                if (parsedReq) {
+                  reqMaxTokens = parseInt(
+                    parsedReq.max_tokens ||
+                    parsedReq.max_completion_tokens ||
+                    (parsedReq.generationConfig && parsedReq.generationConfig.maxOutputTokens) ||
+                    0,
+                    10
+                  ) || 0;
+                  if (!promptText.trim() && !inputChanged && Array.isArray(parsedReq.messages)) {
+                    for (var i = parsedReq.messages.length - 1; i >= 0; i--) {
+                      var msg = parsedReq.messages[i];
+                      if (msg && msg.role === "user" && typeof msg.content === "string" && msg.content.trim()) {
+                        promptText = msg.content;
+                        break;
+                      }
+                    }
+                  }
+                }
+              } catch (e) {}
+            }
+
+            var defaultMaxStr = "{FailoverMaxTokens}";
+            var defaultMax = (defaultMaxStr && defaultMaxStr.indexOf("{") === -1)
+              ? (parseInt(defaultMaxStr, 10) || 2048)
+              : 2048;
+            var maxTokens = (reqMaxTokens > 0)
+              ? Math.min(Math.max(reqMaxTokens, defaultMax), 8192)
+              : defaultMax;
+
+            if (verb === "POST" && promptText.trim().length > 0) {
+              var payloadObj = {
+                model: chosenModel,
+                messages: [
+                  {
+                    role: "user",
+                    content: promptText
+                  }
+                ],
+                max_tokens: maxTokens,
+                stream: false
+              };
+              context.setVariable("failoverRequest.content", JSON.stringify(payloadObj));
+              context.setVariable("ai.failoverModelFull", chosenModel);
+              context.setVariable("ai.failoverModelShort", chosenShort);
+              context.setVariable("ai.failoverMaxTokensUsed", String(maxTokens));
+              context.setVariable("ai.failoverReady", "true");
+            }
+          }
   - name: SC-Failover-GoogleCloud-OAI
     type: ServiceCallout
     content:
@@ -69,72 +212,150 @@ policies:
         Properties: {}
         Request:
           metadata:
-            clearPayload: "true"
+            clearPayload: "false"
             variable: failoverRequest
           IgnoreUnresolvedVariables: "false"
-          Set:
-            Verb: POST
-            Headers:
-              - Header:
-                  metadata:
-                    name: Content-Type
-                  _text: application/json
-              - Header:
-                  metadata:
-                    name: Authorization
-                  _text: "{response.header.authorization}"
-            Payload:
-              metadata:
-                contentType: application/json
-              _text: |
-                {
-                  "model": "google/gemini-4-hydrogen",
-                  "messages": [
-                    {
-                      "role": "user",
-                      "content": "{ai.requestPrompt}"
-                    }
-                  ],
-                  "stream": false
-                }
         Response: failoverResponse
+        Timeout: "55000"
         HTTPTargetConnection:
-          Properties: {}
+          Properties:
+            Property:
+              - metadata:
+                  name: success.codes
+                _text: 1xx,2xx,3xx,4xx,5xx
+              - metadata:
+                  name: io.timeout.millis
+                _text: "55000"
           URL: https://aiplatform.googleapis.com/v1/projects/{GoogleCloudProject}/locations/{GoogleCloudRegion}/endpoints/openapi/chat/completions
+          Authentication:
+            GoogleAccessToken:
+              Scopes:
+                Scope: https://www.googleapis.com/auth/cloud-platform
   - name: JS-SetFailoverResponse
     type: Javascript
     content:
       Javascript:
         metadata:
-          continueOnError: "false"
+          continueOnError: "true"
           enabled: "true"
           timeLimit: "200"
           name: JS-SetFailoverResponse
         DisplayName: JS-SetFailoverResponse
         Properties: {}
         Source: |
-          var failoverContent = context.getVariable("failoverResponse.content");
-          var failoverStatusCode = context.getVariable("failoverResponse.status.code");
+          // Defense-in-depth: never leak outbound auth or stale length/encoding headers to the client.
+          context.removeVariable("response.header.Authorization");
+          context.removeVariable("response.header.authorization");
+          context.removeVariable("response.header.Content-Length");
+          context.removeVariable("response.header.content-length");
+          context.removeVariable("response.header.Content-Encoding");
+          context.removeVariable("response.header.content-encoding");
+          context.removeVariable("response.header.Transfer-Encoding");
+          context.removeVariable("response.header.transfer-encoding");
+          context.removeVariable("message.header.Content-Length");
+          context.removeVariable("message.header.content-length");
 
-          if (failoverContent) {
-            response.content = failoverContent;
-            var statusCode = failoverStatusCode ? failoverStatusCode : 200;
-            context.setVariable("response.status.code", statusCode);
-            context.setVariable("message.status.code", statusCode);
-            context.setVariable("response.header.Content-Type", "application/json");
-            context.setVariable("response.header.X-Failover-Target", "googlecloud-oai");
-          } else {
-            var errorResponse = {
-              error: {
-                message: "Target invocation failed and failover callout did not return a response.",
-                type: "failover_error",
-                code: 502
+          var failoverContent = context.getVariable("failoverResponse.content");
+          var failoverStatus = parseInt(context.getVariable("failoverResponse.status.code") || "0", 10) || 0;
+          var origProvider = String(context.getVariable("ai.failoverOrigProvider") || "unknown");
+          var origModel = String(context.getVariable("ai.failoverOrigModel") || "unknown");
+          var origStatus = String(context.getVariable("ai.failoverOrigStatus") || "502");
+          var failoverModelFull = String(context.getVariable("ai.failoverModelFull") || "google/gemini-4-hydrogen");
+          var failoverModelShort = String(context.getVariable("ai.failoverModelShort") || "gemini-4-hydrogen");
+
+          context.setVariable("response.header.X-Failover-Triggered", "true");
+          context.setVariable("response.header.X-Failover-From", origProvider + "/" + origModel);
+          context.setVariable("response.header.X-Failover-From-Status", origStatus);
+          context.setVariable("response.header.X-Failover-Target", "googlecloud-oai");
+          context.setVariable("response.header.X-Failover-Model", failoverModelFull);
+
+          // Update provider/route/model so downstream analytics, quota, Model Armor, and cache
+          // never treat the OpenAI failover JSON (or failover error) as Anthropic/native Gemini.
+          context.setVariable("ai.provider", "google");
+          context.setVariable("target.route", "googlecloud-oai");
+          context.setVariable("ai.targetRoute", "googlecloud-oai");
+
+          var contentStr = failoverContent ? String(failoverContent) : "";
+          if (failoverStatus >= 200 && failoverStatus < 300 && contentStr.trim().length > 0) {
+            context.setVariable("ai.model", failoverModelShort);
+            context.setVariable("ai.cacheProvider", "google");
+            context.setVariable("ai.cacheModel", failoverModelShort.toLowerCase());
+            context.setVariable("ai.requestType", "non-streaming");
+            context.setVariable("ai.failoverSucceeded", "true");
+
+            response.content = contentStr;
+            context.setVariable("response.content", contentStr);
+            context.setVariable("message.content", contentStr);
+            context.setVariable("response.status.code", 200);
+            context.setVariable("response.reason.phrase", "OK");
+            context.setVariable("message.status.code", 200);
+            context.setVariable("message.reason.phrase", "OK");
+            context.setVariable("response.header.Content-Type", "application/json; charset=utf-8");
+            context.setVariable("message.header.Content-Type", "application/json; charset=utf-8");
+
+            // Extract plain text & finish reason for AM-FailoverLLMResponse on transport-level faults.
+            var textOut = "";
+            var finishOut = "stop";
+            try {
+              var parsed = JSON.parse(contentStr);
+              if (parsed && Array.isArray(parsed.choices) && parsed.choices.length > 0) {
+                var ch0 = parsed.choices[0];
+                if (ch0.message && typeof ch0.message.content === "string") {
+                  textOut = ch0.message.content;
+                }
+                if (ch0.finish_reason === "length") finishOut = "max_tokens";
+                else if (ch0.finish_reason === "content_filter") finishOut = "safety";
+                else if (ch0.finish_reason === "tool_calls") finishOut = "tool_call";
+                else if (ch0.finish_reason && ch0.finish_reason !== "stop") finishOut = "other";
               }
-            };
-            response.content = JSON.stringify(errorResponse);
+            } catch (e) {}
+            context.setVariable("ai.failoverText", textOut);
+            context.setVariable("ai.failoverFinishReason", finishOut);
+          } else {
+            context.setVariable("ai.failoverSucceeded", "false");
+            context.setVariable("ai.usageDataFound", "false");
+            context.setVariable("response.header.X-Failover-Status", "failed");
+            var errPayload = JSON.stringify({
+              error: {
+                message: "Primary model (" + origProvider + "/" + origModel + ", status " + origStatus + ") failed and failover (" + failoverModelFull + ", status " + failoverStatus + ") did not return a successful response.",
+                type: "api_error",
+                param: null,
+                code: "failover_failed"
+              }
+            });
+            response.content = errPayload;
+            context.setVariable("response.content", errPayload);
+            context.setVariable("message.content", errPayload);
             context.setVariable("response.status.code", 502);
+            context.setVariable("response.reason.phrase", "Bad Gateway");
             context.setVariable("message.status.code", 502);
-            context.setVariable("response.header.Content-Type", "application/json");
+            context.setVariable("message.reason.phrase", "Bad Gateway");
+            context.setVariable("response.header.Content-Type", "application/json; charset=utf-8");
+            context.setVariable("message.header.Content-Type", "application/json; charset=utf-8");
           }
+  - name: AM-FailoverLLMResponse
+    type: AssignMessage
+    content:
+      AssignMessage:
+        metadata:
+          continueOnError: "true"
+          enabled: "true"
+          name: AM-FailoverLLMResponse
+        DisplayName: AM-FailoverLLMResponse
+        Properties: {}
+        Set:
+          StatusCode: "200"
+          ReasonPhrase: OK
+        IgnoreUnresolvedVariables: "true"
+        AssignTo:
+          metadata:
+            createNew: "false"
+            transport: http
+            type: response
+        LLMResponse:
+          Message: "{ai.failoverText}"
+          FinishReason: "{ai.failoverFinishReason}"
+          Reason: failover
+          StatusCode: "200"
 resources: []
 tests: []

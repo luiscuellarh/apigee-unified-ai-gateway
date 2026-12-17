@@ -23,7 +23,31 @@ endpoints:
         steps:
           - name: OAS-Validation
     faultRules: []
-targets: []
+targets:
+  - name: anthropic
+    url: https://api.anthropic.com
+    httpTargetConnection:
+      URL: https://api.anthropic.com
+      Properties:
+        Property:
+          - metadata:
+              name: success.codes
+            _text: 1xx,2xx,3xx,4xx,5xx
+          - metadata:
+              name: io.timeout.millis
+            _text: "55000"
+  - name: openai
+    url: https://api.openai.com
+    httpTargetConnection:
+      URL: https://api.openai.com
+      Properties:
+        Property:
+          - metadata:
+              name: success.codes
+            _text: 1xx,2xx,3xx,4xx,5xx
+          - metadata:
+              name: io.timeout.millis
+            _text: "55000"
 policies:
   - name: OAS-Validation
     type: OASValidation

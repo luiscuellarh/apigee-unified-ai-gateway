@@ -162,7 +162,8 @@ policies:
 
           var usageData = null;
 
-          if (aiProtocol === "openai" && aiProvider === "anthropic") {
+          var isFailover = String(context.getVariable("ai.failoverAttempted") || "") === "true";
+          if (!isFailover && aiProtocol === "openai" && aiProvider === "anthropic") {
             if (type === "streaming" && contentString) {
               var streamMsgId = context.getVariable("ai.streamMessageId");
               var streamResult = convertAnthropicStreamToOpenAi(contentString, modelName, streamMsgId);
@@ -178,7 +179,7 @@ policies:
               context.setVariable("response.content", contentString);
               usageData = nonStreamResult.usageData;
             }
-          } else if (aiProtocol === "openai" && aiProvider === "google" && currentFlow !== "EventFlow") {
+          } else if (!isFailover && aiProtocol === "openai" && aiProvider === "google" && currentFlow !== "EventFlow") {
             var targetRoute = context.getVariable("target.route") || context.getVariable("ai.targetRoute");
             if (targetRoute === "googlecloud" && contentString) {
               var parsedResp = safeJsonParse(contentString);
